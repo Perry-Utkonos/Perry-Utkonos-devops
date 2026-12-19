@@ -1,12 +1,10 @@
-# Perry-Utkonos: запуск на Arch Linux
+# Perry-Utkonos: локальный запуск
 
-Этот репозиторий содержит Docker Compose и файлы сборки для локального запуска проекта на **Arch Linux**. Поддержка других дистрибутивов здесь пока не описана.
+Docker Compose для локального запуска приложения знакомств **Fate**: React/Vite frontend за Nginx, ASP.NET Core 10 API и PostgreSQL 17. Redis больше не нужен: новый backend использует собственный WebSocket-шлюз `/ws`, а не SignalR с Redis backplane. Исходники frontend и backend лежат в отдельных репозиториях; `scripts/prepare_sources.sh` скачивает выбранные ветки/коммиты в локальные игнорируемые каталоги `frontend/` и `backend/`.
 
-Состав: React/Vite frontend за Nginx, ASP.NET Core API, PostgreSQL 17 и Redis 7. Исходники frontend и backend остаются в отдельных репозиториях; `scripts/prepare_sources.sh` скачивает зафиксированные версии в локальные игнорируемые каталоги `frontend/` и `backend/`.
+## Быстрый запуск
 
-## Быстрый запуск на Arch Linux
-
-На машине нужны интернет, `systemd` и доступ к официальным репозиториям Arch. Установите Docker Engine, Compose, Buildx, Git и Python:
+Нужны Docker Engine с Compose v2 и Buildx, Git и Python 3. На Arch Linux:
 
 ```bash
 sudo pacman -Syu --needed docker docker-compose docker-buildx git python
@@ -25,33 +23,38 @@ sudo docker compose up --build -d
 sudo docker compose ps
 ```
 
-Откройте <http://127.0.0.1:8080>. Порт можно изменить через `WEB_PORT` в локальном `.env` перед запуском. По умолчанию он доступен **только на этой машине**.
+Откройте <http://127.0.0.1:8080>. Порт меняется через `WEB_PORT` в локальном `.env`. По умолчанию сайт доступен только на этой машине.
 
-`prepare_sources.sh` скачивает следующие снимки и добавляет в них файлы сборки из этого репозитория:
+`prepare_sources.sh` скачивает по умолчанию:
 
-| Репозиторий | Зафиксированный commit |
+| Репозиторий | Ветка |
 |---|---|
-| [Perry-Utkonos-frontend](https://github.com/Perry-Utkonos/Perry-Utkonos-frontend) | `e45b40db90fadb7426a2680891d535a9b7dd2106` |
-| [Perry-Utkonos-backend](https://github.com/Perry-Utkonos/Perry-Utkonos-backend) | `3be60400ea903ea9af59920c0aa941283775732d` |
+| [Perry-Utkonos-frontend](https://github.com/Perry-Utkonos/Perry-Utkonos-frontend) | `feat/perry-api-integration` |
+| [Perry-Utkonos-backend](https://github.com/Perry-Utkonos/Perry-Utkonos-backend) | `feat/frontend-contracts` |
 
-Скрипт не изменяет удалённые репозитории. Его можно запускать повторно: checkout остаётся на той же версии, локальные файлы сборки обновляются. Если локальные исходники переведены на другой commit и содержат изменения, скрипт остановится вместо автоматического сброса правок. При повторном запуске он перезаписывает подготовленные им Dockerfile, конфиги Nginx и `.dockerignore`.
+Для закрепления конкретных версий передайте коммиты или теги через переменные:
+
+```bash
+FRONTEND_REF=<commit-sha> BACKEND_REF=<commit-sha> bash scripts/prepare_sources.sh
+```
+
+Повторный запуск скрипта обновляет локальные копии, если в них нет незакоммиченных изменений.
 
 ## Что делает подготовка
 
-1. Скачивает и закрепляет версии обоих репозиториев.
-2. Кладёт `Dockerfile`, `nginx.conf` и `.dockerignore` в локальную копию frontend.
-3. Добавляет `.dockerignore` в локальную копию backend.
-4. В локальном `Program.cs` разрешает применение EF Core-миграций по `Database__ApplyMigrations=true` в режиме Production.
-5. Удаляет строку подключения и JWT signing key из **локальной копии** `backend/src/ChatApp.Api/appsettings.json`. Значения для контейнера поступают через Compose.
-6. `init_env.py` создаёт `.env` с отдельными случайными секретами и правами `0600`. Существующий файл он не перезаписывает.
+1. Скачивает frontend и backend из GitHub в локальные каталоги `frontend/` и `backend/`.
+2. `init_env.py` создаёт `.env` со случайными `POSTGRES_PASSWORD`, `JWT_SIGNING_KEY` и `WEB_PORT=8080` (права `0600`). Существующий файл не перезаписывается.
+3. Docker Compose собирает оба приложения из их собственных `Dockerfile`.
 
-Файл `.env`, локальные копии исходников и Git-история исходников не попадают в коммит DevOps-репозитория. `backend/.dockerignore` и `frontend/.dockerignore` исключают `.git` из контекста сборки.
+Backend получает настройки через переменные окружения и при `Database__ApplySchema=true` сам создаёт схемы PostgreSQL (`identity`, `chat`, `profiles`, `matching`) при старте. Включены Auth, Chat и Social; внешние модули Scrapper/Recommendations выключены, чтобы демонстрация не зависела от доступа к сайту гороскопов.
 
 ## Как устроен запуск
 
-`compose.yaml` создаёт новую локальную БД `fate` в volume `postgres_data` и Redis в `redis_data`. Контейнер API ждёт проверки готовности обоих сервисов и применяет существующие EF Core-миграции. Nginx отдаёт собранный frontend, проксирует `/api/` в API и поддерживает WebSocket для `/hubs/chat`. Наружу открыт только `127.0.0.1:8080` (или ваш `WEB_PORT`); PostgreSQL, Redis и API доступны внутри сети Compose.
+- `postgres` — PostgreSQL 17, данные в volume `postgres_data`.
+- `api` — ASP.NET Core 10 API на `http://api:8080` внутри сети Compose.
+- `web` — Nginx раздаёт собранный frontend, проксирует `/api/`, `/auth/` и WebSocket `/ws` в API.
 
-Исходный удалённый PostgreSQL и его данные здесь **не используются и не переносятся**. Пароль, ранее опубликованный в исходном backend-репозитории, следует сменить отдельно; этот набор файлов его не содержит и не использует.
+Наружу открыт только `127.0.0.1:8080`. PostgreSQL и API доступны только внутри сети Compose. Nginx не пишет query-параметры запросов в access log и отключает подробный error log для `/ws`, чтобы JWT в `access_token` не попадал в журналы.
 
 ## Управление и диагностика
 
@@ -62,10 +65,10 @@ sudo docker compose logs --tail=100 web
 sudo docker compose down
 ```
 
-`down` сохраняет данные в volumes. Команда `down -v` удалит volumes вместе с локальной базой данных; применяйте её только когда эти данные больше не нужны.
+`down` сохраняет данные в volume. `down -v` удаляет базу — используйте только если данные больше не нужны. Проверка API: `curl http://127.0.0.1:8080/api/health`.
 
-Если API не запускается, начните с `sudo docker compose logs api`: наиболее вероятные причины на первом старте — миграции PostgreSQL или подключение Redis. Для обновления приложения сначала закрепите и проверьте новые commit SHA в `scripts/prepare_sources.sh`, затем пересоздайте локальные каталоги исходников и выполните `sudo docker compose up --build -d`.
+Если `web` не становится healthy, проверьте `sudo docker compose logs api`: при первом старте API применяет SQL-схемы и может занять несколько секунд. Для обновления приложения закрепите новые версии через `FRONTEND_REF`/`BACKEND_REF` (или обновите ветки) и выполните `sudo docker compose up --build -d`.
 
+## Демонстрация
 
-
-I use arch btw
+Зарегистрируйте два аккаунта в разных браузерах или обычном и приватном окне, укажите дату рождения в профиле (она нужна для совместимости), заполните анкеты и поставьте взаимные лайки. После мэтча появится чат, в шапке чата доступны расчёт совместимости по 9 модулям и расклад Таро.
