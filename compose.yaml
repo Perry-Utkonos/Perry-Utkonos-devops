@@ -33,8 +33,12 @@ services:
       Chat__Enabled: "true"
       Social__Enabled: "true"
       Scrapper__Enabled: "false"
-      Recommendations__Enabled: "false"
+      Recommendations__Enabled: "true"
+      Media__Enabled: "true"
+      Media__StoragePath: /app/media
       Database__ApplySchema: "true"
+    volumes:
+      - media_data:/app/media
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,7 +53,7 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - |
-        until psql -h postgres -U fate -d fate -c 'SELECT 1 FROM profiles."Profiles" LIMIT 1' >/dev/null 2>&1; do sleep 2; done
+        until psql -h postgres -U fate -d fate -c 'SELECT "Email" FROM identity."Users" LIMIT 0' >/dev/null 2>&1 && psql -h postgres -U fate -d fate -c 'SELECT "OnboardingCompleted" FROM profiles."Profiles" LIMIT 0' >/dev/null 2>&1; do sleep 2; done
         psql -h postgres -U fate -d fate -v ON_ERROR_STOP=1 -f /seed/profiles.sql
     depends_on:
       postgres:
@@ -77,3 +81,4 @@ services:
 
 volumes:
   postgres_data:
+  media_data:
