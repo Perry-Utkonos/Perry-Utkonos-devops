@@ -67,7 +67,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
-      - "127.0.0.1:${WEB_PORT:-8080}:80"
+      - "0.0.0.0:${WEB_PORT:-8080}:80"
     depends_on:
       api:
         condition: service_started
