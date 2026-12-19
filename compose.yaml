@@ -40,6 +40,24 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  seed:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run python3 scripts/init_env.py first}
+    volumes:
+      - ./seed/profiles.sql:/seed/profiles.sql:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        until psql -h postgres -U fate -d fate -c 'SELECT 1 FROM profiles."Profiles" LIMIT 1' >/dev/null 2>&1; do sleep 2; done
+        psql -h postgres -U fate -d fate -v ON_ERROR_STOP=1 -f /seed/profiles.sql
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+    restart: "no"
+
   web:
     build:
       context: ./frontend
