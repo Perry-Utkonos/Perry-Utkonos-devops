@@ -9,6 +9,10 @@ fetch_source() {
     local name="$1" repo="$2" ref="$3" path="$root/$1"
     if [[ ! -e "$path" ]]; then
         git clone --filter=blob:none --no-checkout "$repo" "$path"
+        git -C "$path" fetch --depth 1 origin "$ref"
+        git -C "$path" checkout --detach FETCH_HEAD
+        echo "$name: $(git -C "$path" rev-parse --short HEAD) ($ref)"
+        return
     fi
     if [[ ! -d "$path/.git" ]]; then
         echo "$path существует, но не является Git-клоном; остановка" >&2
